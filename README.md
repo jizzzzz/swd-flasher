@@ -39,8 +39,12 @@ python3-pyqt5`) or PySide6, plus the OpenOCD build described below.
   flash still fails.
 - **Stop** ends OpenOCD and releases the GPIO pins, the same as Ctrl+C on the
   command line.
-- Settings are remembered. Logs go to `~/.local/state/swd-flasher/logs`
-  (**Open log folder**, **Open last log**).
+- Settings are remembered in `~/.config/swd-flasher/swd-flasher.conf`. Logs go to
+  `~/.local/state/swd-flasher/logs` (**Open log folder**, **Open last log**).
+- **Settings…** sets the log folder, the OpenOCD timeout and how many run logs to keep
+  (200 by default, or all). Older `probe_`/`flash_`/`erase_`/`reset_` logs are deleted after each run;
+  other files in the folder are never touched. Attempts in "keep retrying" mode that the target never
+  answered leave no log.
 
 Tested: 2026-10-26 on Raspberry Pi (Debian 12, aarch64), target nRF54L15
 (Cortex-M33, DPIDR `0x6ba02477`), OpenOCD `0.12.0+dev` built locally.

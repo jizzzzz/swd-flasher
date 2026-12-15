@@ -59,6 +59,7 @@ class Settings:
     wake_timeout_s: int = 300
     timeout_s: int = 180
     log_dir: str = str(DEFAULT_LOG_DIR)
+    keep_logs: int = 200                # newest run logs kept; 0 = keep all
     recent: list = field(default_factory=list)
 
 
@@ -129,6 +130,53 @@ def firmware_summary(path: str) -> str:
     digest = hashlib.sha256(data).hexdigest()[:16]
     stamp = time.strftime("%d %b %Y %H:%M", time.localtime(p.stat().st_mtime))
     return f"{len(data):,} bytes   sha256 {digest}…   modified {stamp}"
+
+
+RUN_LOG = re.compile(r"^(probe|reset|erase|flash)_\d{8}_\d{6}\.log$")
+
+
+def prune_logs(log_dir: str | os.PathLike, keep: int) -> list[pathlib.Path]:
+    """Delete all but the newest `keep` run logs in log_dir; returns what was removed.
+
+    Only files the CLI names `<action>_YYYYMMDD_HHMMSS.log` are touched (never
+    gpio-swd.cfg or anything else in the folder). keep <= 0 keeps everything."""
+    if keep <= 0:
+        return []
+    folder = pathlib.Path(log_dir).expanduser()
+    try:
+        logs = [p for p in folder.iterdir() if p.is_file() and RUN_LOG.match(p.name)]
+    except OSError:
+        return []
+
+    def age_key(p: pathlib.Path):
+        try:
+            return (p.stat().st_mtime, p.name)
+        except OSError:
+            return (0.0, p.name)
+
+    logs.sort(key=age_key, reverse=True)            # newest first
+    removed = []
+    for p in logs[keep:]:
+        try:
+            p.unlink()
+            removed.append(p)
+        except OSError:
+            pass
+    return removed
+
+
+def check_log_dir(path: str) -> str | None:
+    """Return an error message, or None when the folder exists or can be created and written."""
+    if not path.strip():
+        return "Choose a log folder."
+    folder = pathlib.Path(path).expanduser()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return f"Can't create {folder}: {error.strerror or error}"
+    if not os.access(folder, os.W_OK):
+        return f"Can't write to {folder}."
+    return None
 
 
 # Progress through an OpenOCD run, read from its output lines.
@@ -275,6 +323,71 @@ WIRING_HTML = """
 """
 
 
+class SettingsDialog(QtWidgets.QDialog):
+    """Log folder, OpenOCD timeout and how many run logs to keep."""
+
+    def __init__(self, parent, log_dir: str, timeout_s: int, keep_logs: int):
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        form = QtWidgets.QFormLayout(self)
+        row = QtWidgets.QHBoxLayout()
+        self.log_dir = QtWidgets.QLineEdit(log_dir)
+        browse = QtWidgets.QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        row.addWidget(self.log_dir, 1)
+        row.addWidget(browse)
+        form.addRow("Log folder", row)
+        self.timeout = QtWidgets.QSpinBox()
+        self.timeout.setRange(10, 3600)
+        self.timeout.setSuffix(" s")
+        self.timeout.setValue(timeout_s)
+        self.timeout.setToolTip("How long one OpenOCD run may take before it is stopped.")
+        form.addRow("OpenOCD timeout", self.timeout)
+        self.keep = QtWidgets.QSpinBox()
+        self.keep.setRange(0, 100000)
+        self.keep.setSpecialValueText("keep all")
+        self.keep.setValue(keep_logs)
+        self.keep.setToolTip("Older run logs (probe_, flash_, erase_, reset_ *.log) are deleted after "
+                             "each run. Other files in the folder are never touched.")
+        form.addRow("Run logs to keep", self.keep)
+        self.error = QtWidgets.QLabel()
+        self.error.setStyleSheet("color: #b42318;")
+        self.error.setWordWrap(True)
+        self.error.hide()
+        form.addRow(self.error)
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+            | QtWidgets.QDialogButtonBox.RestoreDefaults)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        buttons.button(QtWidgets.QDialogButtonBox.RestoreDefaults).clicked.connect(self.restore_defaults)
+        form.addRow(buttons)
+        self.resize(560, self.sizeHint().height())
+
+    def _browse(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Log folder", self.log_dir.text())
+        if path:
+            self.log_dir.setText(path)
+
+    def restore_defaults(self):
+        d = Settings()
+        self.log_dir.setText(d.log_dir)
+        self.timeout.setValue(d.timeout_s)
+        self.keep.setValue(d.keep_logs)
+
+    def accept(self):
+        error = check_log_dir(self.log_dir.text())
+        if error:
+            self.error.setText(error)
+            self.error.show()
+            return
+        super().accept()
+
+    def values(self) -> tuple[str, int, int]:
+        return (str(pathlib.Path(self.log_dir.text().strip()).expanduser()),
+                self.timeout.value(), self.keep.value())
+
+
 class MainWindow(QtWidgets.QMainWindow):
     runFinished = Signal(str, int)      # action, exit code (for tests)
 
@@ -343,9 +456,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.last_log_btn = QtWidgets.QPushButton("Open last log")
         self.last_log_btn.clicked.connect(self.open_last_log)
         self.last_log_btn.setEnabled(False)
+        self.settings_btn = QtWidgets.QPushButton("Settings…")
+        self.settings_btn.clicked.connect(self.edit_settings)
         for b in (self.clear_btn, self.logs_btn, self.last_log_btn):
             row.addWidget(b)
         row.addStretch(1)
+        row.addWidget(self.settings_btn)
         lw.addLayout(row)
         tabs.addTab(logw, "Output")
         wiring = QtWidgets.QTextBrowser()
@@ -356,7 +472,7 @@ class MainWindow(QtWidgets.QMainWindow):
         split.setStretchFactor(1, 1)
         split.setSizes([430, 550])
 
-        self.statusBar().showMessage(f"Logs: {DEFAULT_LOG_DIR}")
+        self._show_log_dir()
 
     def _firmware_box(self):
         box = QtWidgets.QGroupBox("Firmware")
@@ -519,7 +635,8 @@ class MainWindow(QtWidgets.QMainWindow):
         s.verify, s.reset_after = self.verify.isChecked(), self.reset_after.isChecked()
         s.wait_for_wake, s.wake_timeout_s = self.wait_for_wake.isChecked(), self.wake_timeout.value()
         s.log_dir = str(self.qsettings.value("log_dir", str(DEFAULT_LOG_DIR)))
-        s.timeout_s = int(self.qsettings.value("timeout_s", 180))
+        s.timeout_s = self._int_setting("timeout_s", 180)
+        s.keep_logs = self._int_setting("keep_logs", 200)
         s.recent = [self.fw_combo.itemText(i) for i in range(self.fw_combo.count())]
         return s
 
@@ -558,6 +675,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reset_after.setChecked(get("reset_after", d.reset_after))
         self.wait_for_wake.setChecked(get("wait_for_wake", d.wait_for_wake))
         self.wake_timeout.setValue(get("wake_timeout_s", d.wake_timeout_s))
+
+    def _int_setting(self, key: str, default: int) -> int:
+        try:
+            return int(self.qsettings.value(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    def _show_log_dir(self):
+        self.statusBar().showMessage(f"Logs: {self.current().log_dir}")
+
+    def edit_settings(self) -> bool:
+        s = self.current()
+        dialog = SettingsDialog(self, s.log_dir, s.timeout_s, s.keep_logs)
+        ok = dialog.exec() if hasattr(dialog, "exec") else dialog.exec_()
+        if not ok:
+            return False
+        self.apply_settings(*dialog.values())
+        return True
+
+    def apply_settings(self, log_dir: str, timeout_s: int, keep_logs: int):
+        self.qsettings.setValue("log_dir", log_dir)
+        self.qsettings.setValue("timeout_s", int(timeout_s))
+        self.qsettings.setValue("keep_logs", int(keep_logs))
+        self.qsettings.sync()
+        self._show_log_dir()
+        prune_logs(log_dir, int(keep_logs))
 
     def save_settings(self):
         s, q = self.current(), self.qsettings
@@ -753,11 +896,30 @@ class MainWindow(QtWidgets.QMainWindow):
         if (self.wake and not self.stop_requested and
                 should_retry_wake(self.state, code, self.wake_started, time.monotonic(),
                                   self.wake_limit)):
+            self._drop_attempt_log()                # target never answered: nothing to keep
             QtCore.QTimer.singleShot(200, self._launch)
             return
         self._set_running(False)
         self._report(code)
+        s = self.current()
+        prune_logs(s.log_dir, s.keep_logs)
         self.runFinished.emit(self.action, code)
+
+    def _drop_attempt_log(self):
+        """Like flash_when_awake.sh: a wake-retry attempt the target never answered leaves no log."""
+        if not self.state.log_path:
+            return
+        p = pathlib.Path(self.state.log_path)
+        if not p.is_absolute():
+            p = self.cli.parent / p
+        if RUN_LOG.match(p.name):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        if getattr(self, "last_log", "") == self.state.log_path:
+            self.last_log = ""
+            self.last_log_btn.setEnabled(False)
 
     def _report(self, code: int):
         a = self.action

@@ -148,6 +148,16 @@ if mode == "wake_on_3":
     print("SWD DPIDR 0x6ba02477"); print("** Verified OK **"); sys.exit(0)
 if mode == "awake_fail":
     print("SWD DPIDR 0x6ba02477"); print("Error: verify failed"); sys.exit(1)
+if mode == "wake_on_3_logs":
+    log_dir = args[args.index("--log-dir") + 1]
+    n = sum(1 for _ in open(os.environ["FAKE_ARGS"]))
+    log = os.path.join(log_dir, "flash_20261215_1200%02d.log" % n)
+    open(log, "w").write("attempt %d\n" % n)
+    if n < 3:
+        print("Error connecting DP: cannot read IDR")
+        print("OpenOCD exit code 1 after 0.1s (log: %s)" % log); sys.exit(1)
+    print("SWD DPIDR 0x6ba02477"); print("** Verified OK **")
+    print("OpenOCD exit code 0 after 0.1s (log: %s)" % log); sys.exit(0)
 if mode == "hang":
     def term(*_):
         print("Termination requested; stopping OpenOCD")
@@ -263,3 +273,89 @@ def test_settings_survive_a_restart(app, window, tmp_path):
     assert again.wait_for_wake.isChecked()
     assert again.fw_combo.currentText().endswith("app.hex")
     again.close()
+
+
+# ---- log cleanup and settings (log folder, timeout, logs to keep)
+def make_logs(folder, names):
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, name in enumerate(names):
+        p = folder / name
+        p.write_text(name)
+        os.utime(p, (1000 + i, 1000 + i))           # later in the list = newer
+
+
+def test_prune_keeps_newest_run_logs_and_nothing_else(tmp_path):
+    names = ["probe_20261201_100000.log", "flash_20261202_100000.log", "erase_20261203_100000.log",
+             "reset_20261204_100000.log", "flash_20261205_100000.log"]
+    make_logs(tmp_path, names)
+    (tmp_path / "gpio-swd.cfg").write_text("adapter driver linuxgpiod\n")
+    (tmp_path / "notes.log").write_text("mine")
+    removed = gui.prune_logs(tmp_path, 2)
+    assert sorted(p.name for p in removed) == sorted(names[:3])
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert left == sorted(names[3:] + ["gpio-swd.cfg", "notes.log"])
+
+
+def test_prune_zero_keeps_all_and_missing_folder_is_fine(tmp_path):
+    make_logs(tmp_path, ["flash_20261201_100000.log", "flash_20261202_100000.log"])
+    assert gui.prune_logs(tmp_path, 0) == []
+    assert len(list(tmp_path.iterdir())) == 2
+    assert gui.prune_logs(tmp_path / "missing", 5) == []
+
+
+def test_check_log_dir(tmp_path):
+    assert gui.check_log_dir(str(tmp_path / "new" / "logs")) is None
+    assert (tmp_path / "new" / "logs").is_dir()
+    afile = tmp_path / "file"
+    afile.write_text("x")
+    assert "Can't create" in gui.check_log_dir(str(afile))
+    assert "Choose" in gui.check_log_dir("  ")
+
+
+def test_settings_dialog_validates_and_restores_defaults(app, tmp_path):
+    afile = tmp_path / "file"
+    afile.write_text("x")
+    d = gui.SettingsDialog(None, str(afile), 60, 5)
+    d.accept()
+    assert d.result() != QtWidgets.QDialog.Accepted and not d.error.isHidden()
+    d.restore_defaults()
+    assert d.values() == (str(gui.DEFAULT_LOG_DIR), 180, 200)
+    d.log_dir.setText(str(tmp_path / "logs"))
+    d.accept()
+    assert d.result() == QtWidgets.QDialog.Accepted
+    d.close()
+
+
+def test_new_settings_reach_the_cli_and_survive_a_restart(app, window, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    logs = tmp_path / "other-logs"
+    window.apply_settings(str(logs), 42, 3)
+    assert str(logs) in window.statusBar().currentMessage()
+    assert run_until_done(app, window, "probe") == 0
+    args = calls(tmp_path)[0].split()
+    assert args[args.index("--timeout") + 1] == "42"
+    assert args[args.index("--log-dir") + 1] == str(logs)
+    again = gui.MainWindow(cli=window.cli, settings=window.qsettings)
+    assert (again.current().log_dir, again.current().timeout_s, again.current().keep_logs) == (str(logs), 42, 3)
+    again.close()
+
+
+def test_logs_are_pruned_after_a_run(app, window, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    logs = tmp_path / "logs2"
+    make_logs(logs, ["flash_20261201_10000%d.log" % i for i in range(6)])
+    window.apply_settings(str(logs), 180, 4)         # applying prunes once already
+    assert len(list(logs.glob("*.log"))) == 4
+    make_logs(logs, ["flash_20261202_10000%d.log" % i for i in range(3)])
+    assert run_until_done(app, window, "flash") == 0
+    assert len(list(logs.glob("*.log"))) == 4
+
+
+def test_wake_retry_keeps_only_the_log_of_the_answered_attempt(app, window, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "wake_on_3_logs")
+    logs = tmp_path / "wake-logs"
+    window.apply_settings(str(logs), 180, 200)
+    window.wait_for_wake.setChecked(True)
+    assert run_until_done(app, window, "flash") == 0
+    assert [p.name for p in logs.glob("*.log")] == ["flash_20261215_120003.log"]
+    assert window.last_log.endswith("flash_20261215_120003.log") and window.last_log_btn.isEnabled()
