@@ -120,6 +120,9 @@ python3 swd_flasher.py list
 # 3. identify the target (read-only, halts the core)
 python3 swd_flasher.py probe --gpio-swd
 
+# 3. read a non-destructive nRF54L15 RRAM backup
+python3 swd_flasher.py read backup.bin --gpio-swd
+
 # 4. optional: mass erase/unlock the nRF54L (destructive)
 python3 swd_flasher.py erase --gpio-swd --yes
 
@@ -170,6 +173,7 @@ swd_flasher.py check
 swd_flasher.py list
 swd_flasher.py probe  [options]
 swd_flasher.py reset  [options]
+swd_flasher.py read OUT.bin|OUT.hex [options]
 swd_flasher.py erase  [options]
 swd_flasher.py flash FILE [options]
 ```
@@ -180,7 +184,9 @@ swd_flasher.py flash FILE [options]
 | `--swclk N` | SWCLK GPIO number (default 11) |
 | `--swdio N` | SWDIO GPIO number (default 10) |
 | `--srst N` | nRESET GPIO number (optional, e.g. 25) |
-| `--address ADDR` | load address, required for a raw `.bin` |
+| `--address ADDR` | load address for flashing `.bin`; start address for `read` (default `0x0`) |
+| `--size BYTES` | read length; defaults to `0x17D000` for nRF54L |
+| `--dry-run` | for `read`, print the command without accessing the target |
 | `--verify` / `--no-verify` | verify after programming (default on) |
 | `--reset` / `--no-reset` | reset and run after programming (default on) |
 | `--yes` | required to actually flash |
@@ -189,7 +195,7 @@ swd_flasher.py flash FILE [options]
 | `--log-dir DIR` | where logs and the generated GPIO config go |
 | `--interface`, `--target`, `--board`, `--serial` | J-Link/CMSIS-DAP mode |
 
-Formats: `.hex` and `.elf` carry addresses; `.bin` needs `--address`.
+`read` writes a raw `.bin` or address-preserving Intel HEX `.hex`. For nRF54L, omitted `--size` reads the 1,524 KiB RRAM range (`0x17D000` bytes). Other targets require an explicit `--size`. Reads never erase or unlock a device; APPROTECT or incomplete reads are errors and no backup is published. Existing output files are replaced only after a complete successful read.\n\nFormats: `.hex` and `.elf` carry addresses; `.bin` needs `--address` when flashing.
 `.uf2` is rejected.
 
 `erase` performs the nRF54L CTRL-AP ERASEALL operation. It erases RRAM,
