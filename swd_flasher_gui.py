@@ -612,11 +612,11 @@ class MainWindow(QtWidgets.QMainWindow):
         grid.addWidget(self.flash_btn, 0, 0, 1, 2)
         grid.addWidget(self.read_btn, 1, 0, 1, 2)
         grid.addWidget(self.stop_btn, 0, 2)
-        grid.addWidget(self.check_btn, 1, 0)
-        grid.addWidget(self.probe_btn, 1, 1)
-        grid.addWidget(self.reset_btn, 1, 2)
-        grid.addWidget(self.preview_btn, 2, 0)
-        grid.addWidget(self.erase_btn, 2, 2)
+        grid.addWidget(self.check_btn, 2, 0)
+        grid.addWidget(self.probe_btn, 2, 1)
+        grid.addWidget(self.reset_btn, 2, 2)
+        grid.addWidget(self.preview_btn, 3, 0)
+        grid.addWidget(self.erase_btn, 3, 2)
         return grid
 
     @staticmethod
