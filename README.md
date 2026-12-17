@@ -13,6 +13,37 @@ logs are the same.
 Write-up: [Flash an nRF54L15 from a Raspberry Pi with three wires](https://jizzzzz.github.io/2026/12/15/flash-an-nrf54l15-from-a-raspberry-pi-with-three-wires.html)
 (why each fix is there: GPIO chip numbering, pin cleanup, sleeping and locked chips).
 
+## Install with pipx
+
+The command-line tool can be installed in an isolated environment with
+[pipx](https://pipx.pypa.io/):
+
+```bash
+sudo apt install pipx openocd
+pipx ensurepath
+pipx install git+https://github.com/jizzzzz/swd-flasher.git
+```
+
+This provides the `swd-flasher` command. Check the host setup with
+`swd-flasher check`, then use `swd-flasher --help` for the available commands.
+
+To install the desktop application and its Qt dependency:
+
+```bash
+pipx install 'git+https://github.com/jizzzzz/swd-flasher.git[gui]'
+```
+
+Launch it with `swd-flasher-gui`. The GUI requires a graphical desktop session.
+On Raspberry Pi OS, the system-packaged PyQt5 workflow described below remains
+available; pipx installs the supported PySide6 GUI extra.
+
+Both entry points use the same OpenOCD command-line implementation. OpenOCD
+must be installed separately and its scripts/configuration must be discoverable.
+Logs default to `$XDG_STATE_HOME/swd-flasher/logs` (or
+`~/.local/state/swd-flasher/logs`).
+
+Uninstall with `pipx uninstall swd-flasher`.
+
 ## Desktop app
 
 ```bash
