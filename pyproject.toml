@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "swd-flasher"
+version = "0.1.0"
+description = "Conservative OpenOCD-based SWD flashing utility for Raspberry Pi and desktop Linux"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "SWD Flasher contributors" }]
+keywords = ["swd", "openocd", "nrf54l15", "raspberry-pi", "firmware"]
+classifiers = [
+  "Environment :: Console",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.5"]
+
+[project.scripts]
+swd-flasher = "swd_flasher:main"
+swd-flasher-gui = "swd_flasher_gui:main"
+
+[tool.setuptools]
+py-modules = ["swd_flasher", "swd_flasher_gui"]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
