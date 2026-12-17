@@ -48,6 +48,15 @@ def test_flash_gpio_args_parse_with_the_cli():
     assert ns.log_dir == "/tmp/logs"
 
 
+def test_read_backup_args_parse_with_cli():
+    s = Settings(backup_path="/tmp/target-backup.hex", log_dir="/tmp/logs")
+    args = build_args("read", s)
+    ns = parse(args)
+    assert ns.command == "read" and ns.output == "/tmp/target-backup.hex"
+    assert ns.gpio_swd and ns.address == "0x0" and ns.size is None
+    assert ns.log_dir == "/tmp/logs"
+
+
 def test_dry_run_never_passes_yes():
     for action in ("flash", "erase"):
         args = build_args(action, Settings(firmware="a.hex"), dry_run=True)
