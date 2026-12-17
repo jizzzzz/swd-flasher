@@ -53,6 +53,7 @@ class Settings:
     serial: str = ""
     firmware: str = ""
     address: str = ""
+    backup_path: str = ""
     verify: bool = True
     reset_after: bool = True
     wait_for_wake: bool = False
@@ -90,6 +91,8 @@ def build_args(action: str, s: Settings, dry_run: bool = False) -> list[str]:
         return [action] + common
     if action == "erase":
         return ["erase"] + common + (["--dry-run"] if dry_run else ["--yes"])
+    if action == "read":
+        return ["read", s.backup_path] + common
     if action == "flash":
         args = ["flash", s.firmware] + common
         if s.address.strip():
@@ -585,6 +588,9 @@ class MainWindow(QtWidgets.QMainWindow):
             "QPushButton { background: #1f6feb; color: white; border-radius: 6px; }"
             "QPushButton:disabled { background: #9db8e6; }")
         self.flash_btn.clicked.connect(lambda: self.start("flash"))
+        self.read_btn = QtWidgets.QPushButton("Read to file…")
+        self.read_btn.setToolTip("Read target memory without erasing or programming it.")
+        self.read_btn.clicked.connect(self.choose_backup)
         self.stop_btn = QtWidgets.QPushButton("Stop")
         self.stop_btn.setMinimumHeight(44)
         self.stop_btn.clicked.connect(self.stop)
@@ -604,6 +610,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                   "removes APPROTECT.")
         self.erase_btn.clicked.connect(self.confirm_erase)
         grid.addWidget(self.flash_btn, 0, 0, 1, 2)
+        grid.addWidget(self.read_btn, 1, 0, 1, 2)
         grid.addWidget(self.stop_btn, 0, 2)
         grid.addWidget(self.check_btn, 1, 0)
         grid.addWidget(self.probe_btn, 1, 1)
@@ -809,10 +816,38 @@ class MainWindow(QtWidgets.QMainWindow):
         if box.clickedButton() is erase:
             self.start("erase")
 
-    def start(self, action: str, dry_run: bool = False) -> bool:
+    def choose_backup(self):
+        path, selected = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Read target to file", str(pathlib.Path.home() / "target-backup.bin"),
+            "Binary backup (*.bin);;Intel HEX (*.hex)")
+        if not path:
+            return
+        if not pathlib.Path(path).suffix:
+            path += ".bin" if "Binary" in selected else ".hex"
+        self.start("read", output=path)
+
+    def start(self, action: str, dry_run: bool = False, output: str | None = None) -> bool:
         if self.proc is not None:
             return False
         s = self.current()
+        self.read_size = None
+        if action == "read":
+            if not output:
+                return False
+            s.backup_path = output
+            if "nrf54l" not in (s.board or s.target).lower():
+                size, ok = QtWidgets.QInputDialog.getText(
+                    self, "Read size", "Number of bytes to read (decimal or 0x hex):")
+                if not ok:
+                    return False
+                try:
+                    self.read_size = int(size.strip(), 0)
+                    if self.read_size <= 0:
+                        raise ValueError
+                except ValueError:
+                    self.banner.set("warn", "Invalid read size",
+                                    "Enter a positive byte count, for example 0x10000.")
+                    return False
         if action == "flash":
             error = check_firmware(s.firmware, s.address)
             if error:
@@ -829,6 +864,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wake_started = time.monotonic()
         self.wake_attempts = 0
         self.run_args = build_args(action, s, dry_run)
+        if action == "read" and self.read_size is not None:
+            self.run_args += ["--size", hex(self.read_size)]
         self.log_view.appendPlainText(f"\n$ swd_flasher.py {' '.join(self.run_args)}")
         self._launch()
         return True
@@ -848,7 +885,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.proc.start(sys.executable, ["-u", str(self.cli)] + self.run_args)
 
     def _show_progress(self):
-        names = {"flash": "Flashing", "erase": "Erasing", "probe": "Identifying target",
+        names = {"flash": "Flashing", "read": "Reading target memory", "erase": "Erasing", "probe": "Identifying target",
                  "reset": "Resetting target", "check": "Checking setup", "list": "Listing"}
         title = "Preparing command" if self.dry_run else names.get(self.action, self.action)
         detail = self.state.phase_label or "Starting OpenOCD…"
@@ -930,6 +967,7 @@ class MainWindow(QtWidgets.QMainWindow):
         elif code == 0:
             done = {"flash": ("Flashed", "Programmed" + (", verified" if self.state.verified else "")
                               + (" and reset." if self.reset_after.isChecked() else ".")),
+                    "read": ("Backup saved", "Target memory read successfully. Verify the output file and keep it safe."),
                     "erase": ("Erased", "RRAM, UICR and SICR erased; APPROTECT removed."),
                     "probe": ("Target found", self._target_line() or "The target answered."),
                     "reset": ("Target reset", "The target is running."),
@@ -959,7 +997,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.proc.terminate()           # SIGTERM: the CLI stops OpenOCD, then cleans up
 
     def _set_running(self, running: bool):
-        for w in (self.flash_btn, self.check_btn, self.probe_btn, self.reset_btn,
+        for w in (self.flash_btn, self.read_btn, self.check_btn, self.probe_btn, self.reset_btn,
                   self.preview_btn, self.erase_btn):
             w.setEnabled(not running)
         self.stop_btn.setEnabled(running)
