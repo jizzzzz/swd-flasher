@@ -70,5 +70,45 @@ class CleanupTests(unittest.TestCase):
                              ["gpioget", "--bias=disable", "0", "8", "9"])
 
 
+class ReadBackupTests(unittest.TestCase):
+    def test_ihex_records_preserve_address_and_have_valid_checksums(self):
+        encoded = flasher.binary_to_ihex(bytes(range(20)), 0x1FFF8).splitlines()
+        self.assertEqual(encoded[-1], ":00000001FF")
+        records = encoded[:-1]
+        for line in records:
+            raw = bytes.fromhex(line[1:])
+            self.assertEqual(sum(raw) & 0xFF, 0)
+        self.assertTrue(any(line[7:9] == "04" for line in records))
+        self.assertEqual(records[0][3:7], "FFF8")
+
+    def test_read_requires_explicit_size_for_non_nrf54l(self):
+        args = argparse.Namespace(output="backup.bin", address="0x0", size=None,
+            board=None, target="stm32f4", dry_run=False)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(flasher.command_read(args), 3)
+        self.assertIn("--size is required", output.getvalue())
+
+    def test_read_rejects_invalid_output_and_range(self):
+        base = dict(output="backup.elf", address="0x0", size=16, board=None,
+                    target="nrf54l", dry_run=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flasher.command_read(argparse.Namespace(**base)), 3)
+        base.update(output="backup.bin", address="0xFFFFFFF0", size=32)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flasher.command_read(argparse.Namespace(**base)), 3)
+
+    def test_read_dry_run_does_not_call_openocd(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = argparse.Namespace(output=str(pathlib.Path(directory) / "backup.bin"),
+                address="0x0", size=32, board=None, target="nrf54l", dry_run=True,
+                gpio_swd=False, interface="jlink", speed=1000, serial=None,
+                timeout=10, log_dir=directory)
+            with patch.object(flasher, "base_command", return_value=["openocd"]), \
+                    patch.object(flasher, "run_openocd") as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(flasher.command_read(args), 0)
+            run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
