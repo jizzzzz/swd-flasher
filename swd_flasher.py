@@ -9,6 +9,7 @@ Commands:
     swd_flasher.py flash firmware.hex --yes
     swd_flasher.py flash app.bin --address 0x0 --yes
     swd_flasher.py reset
+    swd_flasher.py read backup.bin --gpio-swd
 
 The tool is deliberately conservative: `flash` refuses to run without --yes,
 probe only halts/identifies the core, and every failure prints a hint.
@@ -27,6 +28,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 DEFAULT_INTERFACE = "jlink"
@@ -513,6 +515,120 @@ def command_flash(args: argparse.Namespace) -> int:
     return code
 
 
+def binary_to_ihex(data: bytes, address: int) -> str:
+    """Encode a contiguous memory dump as Intel HEX with 32-bit addresses."""
+    lines = []
+    upper = None
+    for offset in range(0, len(data), 16):
+        absolute = address + offset
+        new_upper = (absolute >> 16) & 0xFFFF
+        if new_upper != upper:
+            payload = new_upper.to_bytes(2, "big")
+            record = bytes((2, 0, 0, 4)) + payload
+            checksum = (-sum(record)) & 0xFF
+            lines.append(":" + (record + bytes((checksum,))).hex().upper())
+            upper = new_upper
+        chunk = data[offset:offset + 16]
+        low = absolute & 0xFFFF
+        record = bytes((len(chunk), (low >> 8) & 0xFF, low & 0xFF, 0)) + chunk
+        checksum = (-sum(record)) & 0xFF
+        lines.append(":" + (record + bytes((checksum,))).hex().upper())
+    lines.append(":00000001FF")
+    return "\n".join(lines) + "\n"
+
+
+def command_read(args: argparse.Namespace) -> int:
+    """Read target memory without erasing, unlocking or programming the target."""
+    output = pathlib.Path(args.output).expanduser()
+    suffix = output.suffix.lower()
+    if suffix not in {".bin", ".hex"}:
+        print("ERROR: backup output must end in .bin or .hex")
+        return 3
+    try:
+        address = int(args.address, 0)
+    except (TypeError, ValueError):
+        print(f"ERROR: invalid read address: {args.address!r}")
+        return 3
+    if address < 0 or address > 0xFFFFFFFF:
+        print("ERROR: read address must be between 0 and 0xFFFFFFFF")
+        return 3
+
+    size = args.size
+    if size is None:
+        if "nrf54l" not in str(args.board or args.target).lower():
+            print("ERROR: --size is required unless the selected target is nRF54L")
+            return 3
+        size = 0x17D000
+    if size <= 0:
+        print("ERROR: read size must be greater than zero")
+        return 3
+    if address + size > 0x100000000:
+        print("ERROR: read range exceeds the 32-bit address space")
+        return 3
+    if any(char in str(output.resolve()) for char in "{}\r\n"):
+        print("ERROR: output path cannot contain braces or newline characters")
+        return 3
+    if not output.parent.is_dir():
+        print(f"ERROR: output directory does not exist: {output.parent}")
+        return 3
+
+    temporary = None
+    if args.dry_run:
+        temporary = output.with_name(output.name + ".read-tmp.bin")
+    else:
+        fd, name = tempfile.mkstemp(prefix=f".{output.name}.", suffix=".bin",
+                                    dir=str(output.parent))
+        os.close(fd)
+        os.unlink(name)
+        temporary = pathlib.Path(name)
+
+    dump = f"dump_image {{{temporary.resolve()}}} 0x{address:X} 0x{size:X}"
+    command = base_command(args) + ["-c", "init", "-c", "halt", "-c", dump, "-c", "shutdown"]
+    print(f"planned: read 0x{address:X}..0x{address + size - 1:X} ({size} bytes)")
+    print("planned:", " ".join(command))
+    if args.dry_run:
+        print("dry-run: target was not accessed")
+        return 0
+
+    log = pathlib.Path(args.log_dir) / f"read_{dt.datetime.now():%Y%m%d_%H%M%S}.log"
+    try:
+        code = run_openocd(command, args.timeout, log, args)
+        if code != 0:
+            hint_for_failure(log)
+            return code
+        try:
+            data = temporary.read_bytes()
+        except OSError as error:
+            print(f"ERROR: OpenOCD did not produce a readable backup: {error}")
+            return 1
+        if len(data) != size:
+            print(f"ERROR: incomplete read: expected {size} bytes, got {len(data)}; backup discarded")
+            return 1
+        try:
+            log_text = log.read_text(encoding="utf-8", errors="replace").lower()
+        except OSError:
+            log_text = ""
+        protected_markers = (
+            "approtect", "access port protection", "read protected",
+            "cannot read memory", "failed to read memory", "error reading memory",
+        )
+        if any(marker in log_text for marker in protected_markers):
+            print("ERROR: target memory is protected or unreadable (APPROTECT may be enabled); no backup saved")
+            return 1
+        if suffix == ".hex":
+            output.write_text(binary_to_ihex(data, address), encoding="ascii", newline="\n")
+        else:
+            output.write_bytes(data)
+        print(file_summary(output))
+        print(f"read: OK ({size} bytes from 0x{address:X})")
+        return 0
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--board", help="OpenOCD board config (e.g. nrf54l15-dk)")
     parser.add_argument(
@@ -567,6 +683,15 @@ def main(argv: list[str] | None = None) -> int:
     erase_parser.add_argument("--dry-run", action="store_true", help="print command only")
     add_common(erase_parser)
     erase_parser.set_defaults(func=command_erase)
+
+    read_parser = subparsers.add_parser("read", help="read target memory to a .bin or address-preserving .hex backup")
+    read_parser.add_argument("output", help="backup path ending in .bin or .hex")
+    read_parser.add_argument("--address", default="0x0", help="start address (default 0x0)")
+    read_parser.add_argument("--size", type=lambda value: int(value, 0),
+                             help="number of bytes to read; defaults to 0x17D000 for nRF54L")
+    read_parser.add_argument("--dry-run", action="store_true", help="print command only; do not access target")
+    add_common(read_parser)
+    read_parser.set_defaults(func=command_read)
 
     flash_parser = subparsers.add_parser("flash", help="program a .hex/.elf/.bin")
     flash_parser.add_argument("firmware")
