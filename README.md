@@ -30,7 +30,7 @@ This provides the `swd-flasher` command. Check the host setup with
 To install the desktop application and its Qt dependency:
 
 ```bash
-pipx install 'git+https://github.com/jizzzzz/swd-flasher.git[gui]'
+pipx install 'git+https://github.com/jizzzzz/swd-flasher.git#egg=swd-flasher[gui]'
 ```
 
 Launch it with `swd-flasher-gui`. The GUI requires a graphical desktop session.
