@@ -10,14 +10,14 @@ cd swd-flasher
 
 python3 swd_flasher.py check          # host, tool, config, USB, permissions
 python3 swd_flasher.py list           # available Nordic targets and boards
-python3 swd_flasher.py probe          # identify the target, no writing
+python3 swd_flasher.py probe          # identify the target, no writing\npython3 swd_flasher.py read backup.bin --gpio-swd  # non-destructive nRF54L RRAM backup
 python3 swd_flasher.py erase --gpio-swd --yes  # destructive nRF54L mass erase
 python3 swd_flasher.py flash app.hex --yes
 python3 swd_flasher.py flash app.bin --address 0x0 --yes
 python3 swd_flasher.py reset
 ```
 
-`flash` refuses to run without `--yes`. Use `--dry-run` to print the exact
+`read OUT.bin|OUT.hex` reads memory without programming or erasing. For nRF54L, the default range is 1,524 KiB (`0x17D000`) from address zero; other targets require `--size`. Use `--address` to change the start address. `.hex` output retains absolute addresses. A protected or incomplete read is rejected; the destination is only replaced after the complete read succeeds. `--dry-run` prints the OpenOCD command without connecting.\n\n`flash` refuses to run without `--yes`. Use `--dry-run` to print the exact
 OpenOCD command without touching the target.
 
 `erase` also requires `--yes`. It uses the nRF54L CTRL-AP ERASEALL sequence
