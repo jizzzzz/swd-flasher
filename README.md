@@ -136,7 +136,9 @@ swd_flasher.py flash FILE [options]
 | `--log-dir DIR` | where logs and the generated GPIO config go |
 | `--interface`, `--target`, `--board`, `--serial` | J-Link/CMSIS-DAP mode |
 
-`read` writes a raw `.bin` or address-preserving Intel HEX `.hex`. For nRF54L, omitted `--size` reads the 1,524 KiB RRAM range (`0x17D000` bytes). Other targets require an explicit `--size`. Reads never erase or unlock a device; APPROTECT or incomplete reads are errors and no backup is published. Existing output files are replaced only after a complete successful read.\n\nFormats: `.hex` and `.elf` carry addresses; `.bin` needs `--address` when flashing.
+`read` writes a raw `.bin` or address-preserving Intel HEX `.hex`. For nRF54L, omitted `--size` reads the 1,524 KiB RRAM range (`0x17D000` bytes). Other targets require an explicit `--size`. Reads never erase or unlock a device; APPROTECT or incomplete reads are errors and no backup is published. Existing output files are replaced only after a complete successful read.
+
+Formats: `.hex` and `.elf` carry addresses; `.bin` needs `--address` when flashing.
 `.uf2` is rejected.
 
 `erase` performs the nRF54L CTRL-AP ERASEALL operation. It erases RRAM,
