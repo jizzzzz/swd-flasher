@@ -154,6 +154,22 @@ class ReadBackupTests(unittest.TestCase):
                 self.assertEqual(flasher.command_read(args), 1)
             self.assertEqual(output.read_bytes(), b"previous")
 
+    def test_publish_failure_preserves_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            output.write_bytes(b"previous")
+            args = self._read_args(directory, output)
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2, 3, 4]))),
+                patch.object(flasher.os, "replace", side_effect=OSError("simulated replace failure")),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                with self.assertRaises(OSError):
+                    flasher.command_read(args)
+            self.assertEqual(output.read_bytes(), b"previous")
+            self.assertEqual(list(pathlib.Path(directory).glob(".backup.bin.*.tmp")), [])
+
     def test_protected_read_does_not_replace_existing_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "backup.bin"
