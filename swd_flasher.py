@@ -638,6 +638,8 @@ def command_read(args: argparse.Namespace) -> int:
         return 0
     finally:
         for path in (temporary, publish_temporary):
+            if path is None:
+                continue
             try:
                 path.unlink(missing_ok=True)
             except OSError:
