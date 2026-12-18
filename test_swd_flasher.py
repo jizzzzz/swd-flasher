@@ -131,5 +131,56 @@ class ReadBackupTests(unittest.TestCase):
             run.assert_not_called()
 
 
+    def _read_args(self, directory, output):
+        return argparse.Namespace(
+            output=str(output), address="0x0", size=4, board=None, target="nrf54l",
+            dry_run=False, gpio_swd=False, interface="jlink", speed=1000,
+            serial=None, timeout=10, log_dir=str(directory),
+        )
+
+    @staticmethod
+    def _mock_dump(data, log_text=""):
+        def run(command, timeout, log, args):
+            dump_command = next(part for part in command if part.startswith("dump_image "))
+            temporary = pathlib.Path(dump_command.split("{", 1)[1].split("}", 1)[0])
+            temporary.write_bytes(data)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(log_text, encoding="utf-8")
+            return 0
+        return run
+
+    def test_read_publishes_complete_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            args = self._read_args(directory, output)
+            with patch.object(flasher, "base_command", return_value=["openocd"]), \\
+                    patch.object(flasher, "run_openocd", side_effect=self._mock_dump(b"\\x01\\x02\\x03\\x04")), \\
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(flasher.command_read(args), 0)
+            self.assertEqual(output.read_bytes(), b"\\x01\\x02\\x03\\x04")
+
+    def test_incomplete_read_does_not_replace_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            output.write_bytes(b"previous")
+            args = self._read_args(directory, output)
+            with patch.object(flasher, "base_command", return_value=["openocd"]), \\
+                    patch.object(flasher, "run_openocd", side_effect=self._mock_dump(b"\\x01\\x02")), \\
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(flasher.command_read(args), 1)
+            self.assertEqual(output.read_bytes(), b"previous")
+
+    def test_protected_read_does_not_replace_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            output.write_bytes(b"previous")
+            args = self._read_args(directory, output)
+            with patch.object(flasher, "base_command", return_value=["openocd"]), \\
+                    patch.object(flasher, "run_openocd", side_effect=self._mock_dump(b"\\x01\\x02\\x03\\x04", "APPROTECT enabled")), \\
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(flasher.command_read(args), 1)
+            self.assertEqual(output.read_bytes(), b"previous")
+
+
 if __name__ == "__main__":
     unittest.main()
