@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Conservative OpenOCD-based SWD flashing utility for Raspberry Pi and desktop Linux"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "SWD Flasher contributors" }]
 keywords = ["swd", "openocd", "nrf54l15", "raspberry-pi", "firmware"]
 classifiers = [
