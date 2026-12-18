@@ -133,20 +133,24 @@ class ReadBackupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "backup.bin"
             args = self._read_args(directory, output)
-            with patch.object(flasher, "base_command", return_value=["openocd"]), \\
-                    patch.object(flasher, "run_openocd", side_effect=self._mock_dump(b"\\x01\\x02\\x03\\x04")), \\
-                    contextlib.redirect_stdout(io.StringIO()):
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2, 3, 4]))),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 self.assertEqual(flasher.command_read(args), 0)
-            self.assertEqual(output.read_bytes(), b"\\x01\\x02\\x03\\x04")
+            self.assertEqual(output.read_bytes(), bytes([1, 2, 3, 4]))
 
     def test_incomplete_read_does_not_replace_existing_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "backup.bin"
             output.write_bytes(b"previous")
             args = self._read_args(directory, output)
-            with patch.object(flasher, "base_command", return_value=["openocd"]), \\
-                    patch.object(flasher, "run_openocd", side_effect=self._mock_dump(b"\\x01\\x02")), \\
-                    contextlib.redirect_stdout(io.StringIO()):
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2]))),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 self.assertEqual(flasher.command_read(args), 1)
             self.assertEqual(output.read_bytes(), b"previous")
 
@@ -155,9 +159,11 @@ class ReadBackupTests(unittest.TestCase):
             output = pathlib.Path(directory) / "backup.bin"
             output.write_bytes(b"previous")
             args = self._read_args(directory, output)
-            with patch.object(flasher, "base_command", return_value=["openocd"]), \\
-                    patch.object(flasher, "run_openocd", side_effect=self._mock_dump(b"\\x01\\x02\\x03\\x04", "APPROTECT enabled")), \\
-                    contextlib.redirect_stdout(io.StringIO()):
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2, 3, 4]), "APPROTECT enabled")),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 self.assertEqual(flasher.command_read(args), 1)
             self.assertEqual(output.read_bytes(), b"previous")
 
