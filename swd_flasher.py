@@ -595,6 +595,7 @@ def command_read(args: argparse.Namespace) -> int:
         return 0
 
     log = pathlib.Path(args.log_dir) / f"read_{dt.datetime.now():%Y%m%d_%H%M%S}.log"
+    publish_temporary = None
     try:
         code = run_openocd(command, args.timeout, log, args)
         if code != 0:
@@ -619,18 +620,28 @@ def command_read(args: argparse.Namespace) -> int:
         if any(marker in log_text for marker in protected_markers):
             print("ERROR: target memory is protected or unreadable (APPROTECT may be enabled); no backup saved")
             return 1
-        if suffix == ".hex":
-            output.write_text(binary_to_ihex(data, address), encoding="ascii", newline="\n")
-        else:
-            output.write_bytes(data)
+        # Publish from a same-directory staging file so a write failure or
+        # interrupted process cannot truncate an existing backup.
+        fd, publish_name = tempfile.mkstemp(
+            prefix=f".{output.name}.", suffix=".tmp", dir=str(output.parent)
+        )
+        publish_temporary = pathlib.Path(publish_name)
+        payload = binary_to_ihex(data, address).encode("ascii") if suffix == ".hex" else data
+        with os.fdopen(fd, "wb") as staged:
+            staged.write(payload)
+            staged.flush()
+            os.fsync(staged.fileno())
+        os.replace(publish_temporary, output)
+        publish_temporary = None
         print(file_summary(output))
         print(f"read: OK ({size} bytes from 0x{address:X})")
         return 0
     finally:
-        try:
-            temporary.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for path in (temporary, publish_temporary):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def add_common(parser: argparse.ArgumentParser) -> None:
