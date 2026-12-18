@@ -78,8 +78,9 @@ class ReadBackupTests(unittest.TestCase):
         for line in records:
             raw = bytes.fromhex(line[1:])
             self.assertEqual(sum(raw) & 0xFF, 0)
+        data_records = [line for line in records if line[7:9] == "00"]
         self.assertTrue(any(line[7:9] == "04" for line in records))
-        self.assertEqual(records[0][3:7], "FFF8")
+        self.assertEqual(data_records[0][3:7], "FFF8")
 
     def test_read_requires_explicit_size_for_non_nrf54l(self):
         args = argparse.Namespace(output="backup.bin", address="0x0", size=None,
