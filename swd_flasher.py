@@ -29,6 +29,8 @@ import subprocess
 import sys
 import time
 
+__version__ = "0.2.0"
+
 DEFAULT_INTERFACE = "jlink"
 DEFAULT_TARGET = "nrf54l"
 DEFAULT_SPEED_KHZ = 1000
@@ -334,6 +336,7 @@ def file_summary(path: pathlib.Path) -> str:
 
 
 def command_check(args: argparse.Namespace) -> int:
+    print(f"swd-flasher {__version__}")
     print("=== host ===")
     print(f"  os:   {platform.system()} {platform.release()}")
     print(f"  arch: {platform.machine()}")
@@ -547,6 +550,11 @@ def add_common(parser: argparse.ArgumentParser) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Flash nRF54L15 / SWD firmware with OpenOCD"
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"swd-flasher {__version__}",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

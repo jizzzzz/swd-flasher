@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swd-flasher"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Conservative OpenOCD-based SWD flashing utility for Raspberry Pi and desktop Linux"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,6 +31,9 @@ swd-flasher-gui = "swd_flasher_gui:main"
 
 [tool.setuptools]
 py-modules = ["swd_flasher", "swd_flasher_gui"]
+
+[tool.setuptools.dynamic]
+version = { attr = "swd_flasher.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["."]

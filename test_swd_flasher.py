@@ -70,5 +70,25 @@ class CleanupTests(unittest.TestCase):
                              ["gpioget", "--bias=disable", "0", "8", "9"])
 
 
+class VersionTests(unittest.TestCase):
+    def test_version_flag_prints_version_and_exits_zero(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as ctx:
+            flasher.main(["--version"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(stdout.getvalue().strip(), f"swd-flasher {flasher.__version__}")
+
+    def test_check_prints_version_first(self):
+        stdout = io.StringIO()
+        with patch.object(flasher, "openocd_binary", return_value=None), \
+                patch.object(flasher, "scripts_root", return_value=None), \
+                patch.object(flasher, "usb_devices", return_value=[]), \
+                patch.object(flasher, "udev_rules", return_value=[]), \
+                contextlib.redirect_stdout(stdout):
+            flasher.command_check(argparse.Namespace())
+        first_line = stdout.getvalue().splitlines()[0]
+        self.assertEqual(first_line, f"swd-flasher {flasher.__version__}")
+
+
 if __name__ == "__main__":
     unittest.main()
