@@ -141,8 +141,22 @@ OpenOCD exit code 0 after 1.1s (log: logs/flash_20261026_103157.log)
 flash: OK
 ```
 
-A good first test image is Zephyr's blinky built for `nrf54l15dk/nrf54l15/cpuapp`
-(`west build -b nrf54l15dk/nrf54l15/cpuapp samples/basic/blinky`); on the DK, LED1 blinks.
+### First test image (no Zephyr toolchain needed)
+
+To check the wiring before flashing your own firmware, download the prebuilt
+Zephyr blinky for the nRF54L15 DK and flash it:
+
+```bash
+curl -LO https://github.com/jizzzzz/swd-flasher/releases/download/blinky-nrf54l15dk-zephyr-4.5.0/blinky_nrf54l15dk.hex
+echo "02c9bd01154a1676ae4146dbe92789271afcb77d72fbd55ba3ffcb6ae4b9292b  blinky_nrf54l15dk.hex" | sha256sum -c
+python3 swd_flasher.py flash blinky_nrf54l15dk.hex --gpio-swd --yes
+```
+
+After the reset, LED0 (the first green LED) on the DK toggles once a second.
+The image is Zephyr's `samples/basic/blinky` (Apache-2.0), built unchanged from
+Zephyr v4.5.0 with Zephyr SDK 1.0.1. To build it yourself, run
+`tools/build-blinky.sh` (or `west build -b nrf54l15dk/nrf54l15/cpuapp
+samples/basic/blinky`); the same versions give the same SHA-256.
 
 ## Command reference
 
@@ -304,8 +318,10 @@ set the observed logic level.
 | `install-desktop.sh` | adds the app to the desktop menu (`--remove` takes it out) |
 | `flash_when_awake.sh` | command line version of "keep retrying until the target wakes" |
 | `swd_setup.py` | the original read-only probe checker |
+| `tools/build-blinky.sh` | rebuilds the prebuilt nRF54L15 DK blinky test image into `dist/` |
 | `test_*.py` | tests (`QT_QPA_PLATFORM=offscreen python3 -m pytest -q`) |
 | `logs/` | generated GPIO config and OpenOCD logs (not in git) |
+| `dist/` | build output (test image, Python packages; not in git) |
 | `FLASHING.md` | short usage reference |
 | `LICENSE` | MIT licence |
 
