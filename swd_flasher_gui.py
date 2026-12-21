@@ -600,8 +600,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.preview_btn.clicked.connect(lambda: self.start("flash", dry_run=True))
         self.erase_btn = QtWidgets.QPushButton("Erase all…")
         self.erase_btn.setStyleSheet("QPushButton { color: #b42318; }")
-        self.erase_btn.setToolTip("nRF54L mass erase (CTRL-AP ERASEALL): erases everything and "
-                                  "removes APPROTECT.")
+        self.erase_btn.setToolTip("Mass erase through the Nordic CTRL-AP (nRF54L, nRF52, nRF53, nRF91): "
+                                  "erases everything and removes APPROTECT.")
         self.erase_btn.clicked.connect(self.confirm_erase)
         grid.addWidget(self.flash_btn, 0, 0, 1, 2)
         grid.addWidget(self.stop_btn, 0, 2)
@@ -800,8 +800,8 @@ class MainWindow(QtWidgets.QMainWindow):
         box.setWindowTitle("Erase everything?")
         box.setText("Mass erase the target?")
         box.setInformativeText(
-            "This erases all of RRAM, UICR and SICR (application, settings, bonds, keys) and "
-            "removes APPROTECT. It cannot be undone.")
+            "This erases all of the chip's flash or RRAM and UICR (application, settings, bonds, "
+            "keys) and removes APPROTECT. It cannot be undone.")
         erase = box.addButton("Erase everything", QtWidgets.QMessageBox.DestructiveRole)
         box.addButton(QtWidgets.QMessageBox.Cancel)
         box.setDefaultButton(QtWidgets.QMessageBox.Cancel)
@@ -930,7 +930,7 @@ class MainWindow(QtWidgets.QMainWindow):
         elif code == 0:
             done = {"flash": ("Flashed", "Programmed" + (", verified" if self.state.verified else "")
                               + (" and reset." if self.reset_after.isChecked() else ".")),
-                    "erase": ("Erased", "RRAM, UICR and SICR erased; APPROTECT removed."),
+                    "erase": ("Erased", "Flash/RRAM and UICR erased; APPROTECT removed."),
                     "probe": ("Target found", self._target_line() or "The target answered."),
                     "reset": ("Target reset", "The target is running."),
                     "check": ("Setup checked", "See the output for details."),

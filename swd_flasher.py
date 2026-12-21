@@ -22,6 +22,7 @@ import hashlib
 import os
 import pathlib
 import platform
+import re
 import selectors
 import shutil
 import signal
@@ -445,15 +446,70 @@ def nrf54l_erase_script() -> str:
     )
 
 
+# CTRL-AP mass erase for the older Nordic families: (AP index, expected IDR, label).
+# The register sequence matches OpenOCD's nrf52_recover/nrf53_recover/nrf91_recover,
+# but those only echo "Error" and return, so OpenOCD exits 0 even when the erase
+# failed. These procs raise instead, so a failed erase gives a non-zero exit code.
+CTRL_AP_ERASE = {
+    "nrf52": [(1, 0x02880000, "nRF52")],
+    # Network core first, then the application core (both CTRL-APs).
+    "nrf53": [(3, 0x12880000, "nRF53 network core"), (2, 0x12880000, "nRF53 application core")],
+    "nrf91": [(4, 0x12880000, "nRF91")],
+}
+
+ERASE_RESULT = {
+    "nrf54l": "RRAM, UICR and SICR erased",
+    "nrf52": "flash, UICR and RAM erased",
+    "nrf53": "application and network core flash, UICR and RAM erased",
+    "nrf91": "application flash, UICR and RAM erased (modem firmware is not touched)",
+}
+
+
+def erase_family(name: str | None) -> str | None:
+    """Return the erase family for a target or board config name, or None."""
+    match = re.search(r"nrf(54l|52|53|91)", str(name or "").lower())
+    return f"nrf{match.group(1)}" if match else None
+
+
+def ctrl_ap_erase_script() -> str:
+    """Return a CTRL-AP ERASEALL proc for nRF52, nRF53 and nRF91 (ERASEALLSTATUS 0 = done)."""
+    return (
+        "proc swd_flasher_ctrl_ap_erase {ap expected label} {"
+        " set target [target current];"
+        " set dap [$target cget -dap];"
+        " set idr [$dap apreg $ap 0xfc];"
+        " if {$idr != $expected} {error \"$label CTRL-AP not found at AP $ap (IDR: $idr)\"};"
+        " poll off;"
+        " $dap apreg $ap 4 0; $dap apreg $ap 4 1;"
+        " set done 0;"
+        " for {set i 0} {$i < 300} {incr i} {"
+        "   sleep 100;"
+        "   if {[$dap apreg $ap 8] == 0} {set done 1; break}"
+        " };"
+        " if {!$done} {error \"timeout waiting for $label erase\"};"
+        " $dap apreg $ap 0 1; sleep 10; $dap apreg $ap 0 0;"
+        " $dap apreg $ap 4 0; echo \"$label ERASEALL completed\""
+        "}"
+    )
+
+
+def erase_commands(family: str) -> list[str]:
+    """Return the OpenOCD -c arguments that erase one family."""
+    if family == "nrf54l":
+        return ["-c", nrf54l_erase_script(), "-c", "init", "-c", "swd_flasher_nrf54l_erase"]
+    command = ["-c", ctrl_ap_erase_script(), "-c", "init"]
+    for ap, idr, label in CTRL_AP_ERASE[family]:
+        command += ["-c", f"swd_flasher_ctrl_ap_erase {ap} {idr:#010x} {{{label}}}"]
+    return command
+
+
 def command_erase(args: argparse.Namespace) -> int:
-    if "nrf54l" not in str(args.board or args.target).lower():
-        print("ERROR: erase currently supports only the nRF54L target")
+    family = erase_family(args.board or args.target)
+    if family is None:
+        print("ERROR: erase supports nRF54L, nRF52, nRF53 and nRF91 targets only")
         return 2
 
-    command = base_command(args) + [
-        "-c", nrf54l_erase_script(), "-c", "init",
-        "-c", "swd_flasher_nrf54l_erase", "-c", "shutdown",
-    ]
+    command = base_command(args) + erase_commands(family) + ["-c", "shutdown"]
     print("planned:", " ".join(command))
     if args.dry_run:
         print("dry-run: not erasing")
@@ -467,7 +523,7 @@ def command_erase(args: argparse.Namespace) -> int:
     if code != 0:
         hint_for_failure(log)
     else:
-        print("erase: OK (RRAM, UICR and SICR erased)")
+        print(f"erase: OK ({ERASE_RESULT[family]})")
     return code
 
 
@@ -562,7 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     reset_parser.set_defaults(func=command_reset)
 
     erase_parser = subparsers.add_parser(
-        "erase", help="mass erase and unlock an nRF54L"
+        "erase", help="mass erase and unlock an nRF54L, nRF52, nRF53 or nRF91"
     )
     erase_parser.add_argument("--yes", action="store_true", help="confirm erase")
     erase_parser.add_argument("--dry-run", action="store_true", help="print command only")
