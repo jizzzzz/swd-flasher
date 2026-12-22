@@ -90,5 +90,119 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(first_line, f"swd-flasher {flasher.__version__}")
 
 
+class ReadBackupTests(unittest.TestCase):
+    def test_ihex_records_preserve_address_and_have_valid_checksums(self):
+        encoded = flasher.binary_to_ihex(bytes(range(20)), 0x1FFF8).splitlines()
+        self.assertEqual(encoded[-1], ":00000001FF")
+        records = encoded[:-1]
+        for line in records:
+            raw = bytes.fromhex(line[1:])
+            self.assertEqual(sum(raw) & 0xFF, 0)
+        data_records = [line for line in records if line[7:9] == "00"]
+        self.assertTrue(any(line[7:9] == "04" for line in records))
+        self.assertEqual(data_records[0][3:7], "FFF8")
+
+    def test_read_requires_explicit_size_for_non_nrf54l(self):
+        args = argparse.Namespace(output="backup.bin", address="0x0", size=None,
+            board=None, target="stm32f4", dry_run=False)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(flasher.command_read(args), 3)
+        self.assertIn("--size is required", output.getvalue())
+
+    def test_read_rejects_invalid_output_and_range(self):
+        base = dict(output="backup.elf", address="0x0", size=16, board=None,
+                    target="nrf54l", dry_run=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flasher.command_read(argparse.Namespace(**base)), 3)
+        base.update(output="backup.bin", address="0xFFFFFFF0", size=32)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flasher.command_read(argparse.Namespace(**base)), 3)
+
+    def test_read_dry_run_does_not_call_openocd(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = argparse.Namespace(output=str(pathlib.Path(directory) / "backup.bin"),
+                address="0x0", size=32, board=None, target="nrf54l", dry_run=True,
+                gpio_swd=False, interface="jlink", speed=1000, serial=None,
+                timeout=10, log_dir=directory)
+            with patch.object(flasher, "base_command", return_value=["openocd"]), \
+                    patch.object(flasher, "run_openocd") as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(flasher.command_read(args), 0)
+            run.assert_not_called()
+
+
+    def _read_args(self, directory, output):
+        return argparse.Namespace(
+            output=str(output), address="0x0", size=4, board=None, target="nrf54l",
+            dry_run=False, gpio_swd=False, interface="jlink", speed=1000,
+            serial=None, timeout=10, log_dir=str(directory),
+        )
+
+    @staticmethod
+    def _mock_dump(data, log_text=""):
+        def run(command, timeout, log, args):
+            dump_command = next(part for part in command if part.startswith("dump_image "))
+            temporary = pathlib.Path(dump_command.split("{", 1)[1].split("}", 1)[0])
+            temporary.write_bytes(data)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(log_text, encoding="utf-8")
+            return 0
+        return run
+
+    def test_read_publishes_complete_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            args = self._read_args(directory, output)
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2, 3, 4]))),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(flasher.command_read(args), 0)
+            self.assertEqual(output.read_bytes(), bytes([1, 2, 3, 4]))
+
+    def test_incomplete_read_does_not_replace_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            output.write_bytes(b"previous")
+            args = self._read_args(directory, output)
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2]))),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(flasher.command_read(args), 1)
+            self.assertEqual(output.read_bytes(), b"previous")
+
+    def test_publish_failure_preserves_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            output.write_bytes(b"previous")
+            args = self._read_args(directory, output)
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2, 3, 4]))),
+                patch.object(flasher.os, "replace", side_effect=OSError("simulated replace failure")),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                with self.assertRaises(OSError):
+                    flasher.command_read(args)
+            self.assertEqual(output.read_bytes(), b"previous")
+            self.assertEqual(list(pathlib.Path(directory).glob(".backup.bin.*.tmp")), [])
+
+    def test_protected_read_does_not_replace_existing_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            output.write_bytes(b"previous")
+            args = self._read_args(directory, output)
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes([1, 2, 3, 4]), "APPROTECT enabled")),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(flasher.command_read(args), 1)
+            self.assertEqual(output.read_bytes(), b"previous")
+
+
 if __name__ == "__main__":
     unittest.main()
