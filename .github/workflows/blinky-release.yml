@@ -54,6 +54,7 @@ jobs:
         working-directory: zephyrproject
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}   # no checkout, so gh needs the repo named
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
@@ -100,11 +101,13 @@ jobs:
         working-directory: ${{ runner.temp }}/blinky
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}   # no checkout, so gh needs the repo named
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
           # Never replace an image people have already checked against a published SHA-256:
           # if the release has one, this run only verifies that the build reproduces it.
           built=$(cut -d' ' -f1 SHA256SUMS.txt)
+          echo "Built image SHA-256: $built"
           if gh release download "$RELEASE_TAG" -p blinky_nrf54l15dk.hex -D published 2>/dev/null; then
             published=$(sha256sum published/blinky_nrf54l15dk.hex | cut -d' ' -f1)
             if [ "$built" = "$published" ]; then
