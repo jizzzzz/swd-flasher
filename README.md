@@ -158,6 +158,11 @@ Zephyr v4.5.0 with Zephyr SDK 1.0.1. To build it yourself, run
 `tools/build-blinky.sh` (or `west build -b nrf54l15dk/nrf54l15/cpuapp
 samples/basic/blinky`); the same versions give the same SHA-256.
 
+Releases tagged `blinky-*` get this image automatically from the
+`blinky-release` workflow. Run **Publish nRF54L15 DK blinky** by hand with a
+release's tag to add it there; if that release already has the image, the run
+only checks that the new build has the same SHA-256 and changes nothing.
+
 ## Command reference
 
 ```

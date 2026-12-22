@@ -1,0 +1,118 @@
+name: Publish nRF54L15 DK blinky
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to attach the firmware to
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Only firmware releases (tags blinky-*) get the image, not the app's own releases.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'blinky-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create Zephyr Python environment
+        run: |
+          python -m venv "$RUNNER_TEMP/zephyr-venv"
+          echo "$RUNNER_TEMP/zephyr-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install Zephyr host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake ninja-build gperf ccache dfu-util device-tree-compiler \
+            wget python3-dev python3-venv python3-tk xz-utils file make \
+            gcc gcc-multilib g++-multilib libsdl2-dev libmagic1
+
+      - name: Set up Zephyr 4.5.0
+        run: |
+          python -m pip install west
+          west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.0 zephyrproject
+          cd zephyrproject
+          west update --narrow -o=--depth=1
+          west packages pip --install
+          west sdk install --toolchains arm-zephyr-eabi
+
+      - name: Build nRF54L15 DK blinky
+        working-directory: zephyrproject
+        run: west build -p always -b nrf54l15dk/nrf54l15/cpuapp zephyr/samples/basic/blinky
+
+      - name: Prepare release files
+        working-directory: zephyrproject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            echo "Invalid or missing release tag."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/blinky"
+          cp build/zephyr/zephyr.hex "$RUNNER_TEMP/blinky/blinky_nrf54l15dk.hex"
+          printf 'Zephyr v4.5.0 samples/basic/blinky for nrf54l15dk/nrf54l15/cpuapp.\nThe sample is licensed under Apache-2.0; see https://github.com/zephyrproject-rtos/zephyr/blob/v4.5.0/LICENSE\n' \
+            > "$RUNNER_TEMP/blinky/NOTICE.txt"
+          cd "$RUNNER_TEMP/blinky"
+          sha256sum blinky_nrf54l15dk.hex > SHA256SUMS.txt
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          body = json.loads(subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "body"], text=True
+          ))["body"] or ""
+          start = "<!-- zephyr-blinky:start -->"
+          end = "<!-- zephyr-blinky:end -->"
+          block = (
+              f"{start}\n"
+              "### Zephyr nRF54L15 DK blinky\n\n"
+              "- Zephyr v4.5.0, `samples/basic/blinky`, "
+              "`nrf54l15dk/nrf54l15/cpuapp`.\n"
+              "- License: Apache-2.0 (see attached `NOTICE.txt`).\n"
+              f"- SHA-256: `{Path('SHA256SUMS.txt').read_text().split()[0]}`\n"
+              f"{end}"
+          )
+          pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
+          body = pattern.sub("", body).rstrip()
+          Path("release-notes.md").write_text(
+              f"{body}\n\n{block}\n" if body else f"{block}\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Attach firmware and update release notes
+        working-directory: ${{ runner.temp }}/blinky
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          # Never replace an image people have already checked against a published SHA-256:
+          # if the release has one, this run only verifies that the build reproduces it.
+          built=$(cut -d' ' -f1 SHA256SUMS.txt)
+          if gh release download "$RELEASE_TAG" -p blinky_nrf54l15dk.hex -D published 2>/dev/null; then
+            published=$(sha256sum published/blinky_nrf54l15dk.hex | cut -d' ' -f1)
+            if [ "$built" = "$published" ]; then
+              echo "Reproduced the published image ($built); release left unchanged."
+              exit 0
+            fi
+            echo "::error::Build $built differs from the published image $published; not replacing it."
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" blinky_nrf54l15dk.hex NOTICE.txt SHA256SUMS.txt
+          gh release edit "$RELEASE_TAG" --notes-file release-notes.md
