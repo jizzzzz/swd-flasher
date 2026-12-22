@@ -48,7 +48,11 @@ jobs:
 
       - name: Build nRF54L15 DK blinky
         working-directory: zephyrproject
-        run: west build -p always -b nrf54l15dk/nrf54l15/cpuapp zephyr/samples/basic/blinky
+        # Pin the banner version (same as tools/build-blinky.sh): `git describe` would give
+        # "v4.5.0" here but the commit hash in a clone without tags, changing the image.
+        run: >-
+          west build -p always -b nrf54l15dk/nrf54l15/cpuapp zephyr/samples/basic/blinky
+          -- -DBUILD_VERSION="$(git -C zephyr rev-parse --short=12 HEAD)"
 
       - name: Prepare release files
         working-directory: zephyrproject
