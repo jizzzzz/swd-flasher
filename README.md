@@ -120,13 +120,13 @@ python3 swd_flasher.py list
 # 3. identify the target (read-only, halts the core)
 python3 swd_flasher.py probe --gpio-swd
 
-# 3. read a non-destructive nRF54L15 RRAM backup
+# 4. read a non-destructive nRF54L15 RRAM backup
 python3 swd_flasher.py read backup.bin --gpio-swd
 
-# 4. optional: mass erase/unlock the nRF54L (destructive)
+# 5. optional: mass erase/unlock the nRF54L (destructive)
 python3 swd_flasher.py erase --gpio-swd --yes
 
-# 5. flash (verify + reset are on by default)
+# 6. flash (verify + reset are on by default)
 python3 swd_flasher.py flash app.hex --gpio-swd --yes
 ```
 
@@ -200,9 +200,30 @@ swd_flasher.py flash FILE [options]
 Formats: `.hex` and `.elf` carry addresses; `.bin` needs `--address` when flashing.
 `.uf2` is rejected.
 
-`erase` performs the nRF54L CTRL-AP ERASEALL operation. It erases RRAM,
-UICR, SICR and RAM, and can remove access-port protection. It requires
-`--yes`; use `--dry-run` to inspect the OpenOCD command first.
+`erase` performs a Nordic CTRL-AP ERASEALL. It picks the sequence from the
+`--target` or `--board` name and refuses any other target. It requires
+`--yes`; use `--dry-run` to inspect the OpenOCD command first. nRF52, nRF53
+and nRF91 also need `--untested`, because those erases have not run on a real
+chip yet; the desktop app refuses them.
+
+| Family | `--target` / `--board` | CTRL-AP | What is erased |
+| --- | --- | --- | --- |
+| nRF54L | `nrf54l`, `nordic/nrf54l15-dk` | AP 2 | RRAM, UICR, SICR and RAM |
+| nRF52 | `nordic/nrf52`, `nordic/nrf52-dk` | AP 1 | flash, UICR and RAM |
+| nRF53 | `nordic/nrf53`, `nordic/nrf5340-dk` | AP 3 (network core), then AP 2 (application core) | flash, UICR and RAM of both cores |
+| nRF91 | `nordic/nrf91`, `nordic/nrf9160-dk` | AP 4 | application flash, UICR and RAM (not the modem firmware) |
+
+Every family removes access-port protection (APPROTECT). The nRF52, nRF53
+and nRF91 register sequence is the one in OpenOCD's `nrf52_recover`,
+`nrf53_recover` and `nrf91_recover`. Those procedures only print an error
+and return, so OpenOCD would exit 0 after a failed erase; swd_flasher runs
+its own copy that raises an error, so a failed erase exits non-zero.
+
+On newer nRF52, nRF53 and nRF91 revisions APPROTECT comes back at the next
+reset unless the firmware you flash keeps it open, so flash straight after
+erasing. **Only the nRF54L erase has been tested on hardware.** The nRF52,
+nRF53 and nRF91 sequences are checked against a simulated CTRL-AP in the
+tests, not on a chip yet: report results in issue #3.
 
 Examples:
 
@@ -321,6 +342,7 @@ set the observed logic level.
   logging is needed.
 - `nrf54l.cfg` in this OpenOCD has no flash bank upstream; the tool adds it.
 - APPROTECT-protected devices need a CTRL-AP erase before SWD works.
+- `erase` for nRF52, nRF53 and nRF91 is not yet tested on hardware (only nRF54L is), so it needs `--untested`.
 
 ## Files
 

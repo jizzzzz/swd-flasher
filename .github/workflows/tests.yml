@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12"]
-        qt-binding: ["PySide6", "PyQt5"]
+        qt-binding: ["PySide6", "PyQt5!=5.15.12"]  # 5.15.12 crashes at QApplication start in CI
 
     steps:
       - uses: actions/checkout@v4

@@ -19,6 +19,8 @@ import sys
 import time
 from dataclasses import dataclass, field
 
+import swd_flasher
+
 try:                                    # pragma: no cover - depends on the host
     from PySide6 import QtCore, QtGui, QtWidgets
     from PySide6.QtCore import Signal
@@ -606,8 +608,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.preview_btn.clicked.connect(lambda: self.start("flash", dry_run=True))
         self.erase_btn = QtWidgets.QPushButton("Erase all…")
         self.erase_btn.setStyleSheet("QPushButton { color: #b42318; }")
-        self.erase_btn.setToolTip("nRF54L mass erase (CTRL-AP ERASEALL): erases everything and "
-                                  "removes APPROTECT.")
+        self.erase_btn.setToolTip("nRF54L mass erase through the Nordic CTRL-AP: "
+                                  "erases everything and removes APPROTECT.")
         self.erase_btn.clicked.connect(self.confirm_erase)
         grid.addWidget(self.flash_btn, 0, 0, 1, 2)
         grid.addWidget(self.read_btn, 1, 0, 1, 2)
@@ -801,14 +803,27 @@ class MainWindow(QtWidgets.QMainWindow):
             combo.blockSignals(False)
 
     # ---- running
+    def erase_blocked(self) -> bool:
+        """Refuse families whose erase is untested on hardware; the CLI has --untested for them."""
+        s = self.current()
+        name = s.target if s.mode == "gpio" else s.board or s.target
+        label = swd_flasher.UNTESTED_ERASE.get(swd_flasher.erase_family(name))
+        if label:
+            self.banner.set("warn", f"{label} erase is not available here",
+                            "It has not been tested on a real chip yet. To try it, use the command "
+                            "line: swd_flasher.py erase --untested (see the README).")
+        return bool(label)
+
     def confirm_erase(self):
+        if self.erase_blocked():
+            return
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Warning)
         box.setWindowTitle("Erase everything?")
         box.setText("Mass erase the target?")
         box.setInformativeText(
-            "This erases all of RRAM, UICR and SICR (application, settings, bonds, keys) and "
-            "removes APPROTECT. It cannot be undone.")
+            "This erases all of the chip's flash or RRAM and UICR (application, settings, bonds, "
+            "keys) and removes APPROTECT. It cannot be undone.")
         erase = box.addButton("Erase everything", QtWidgets.QMessageBox.DestructiveRole)
         box.addButton(QtWidgets.QMessageBox.Cancel)
         box.setDefaultButton(QtWidgets.QMessageBox.Cancel)
@@ -828,6 +843,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def start(self, action: str, dry_run: bool = False, output: str | None = None) -> bool:
         if self.proc is not None:
+            return False
+        if action == "erase" and not dry_run and self.erase_blocked():
             return False
         s = self.current()
         self.read_size = None
@@ -968,7 +985,7 @@ class MainWindow(QtWidgets.QMainWindow):
             done = {"flash": ("Flashed", "Programmed" + (", verified" if self.state.verified else "")
                               + (" and reset." if self.reset_after.isChecked() else ".")),
                     "read": ("Backup saved", "Target memory read successfully. Verify the output file and keep it safe."),
-                    "erase": ("Erased", "RRAM, UICR and SICR erased; APPROTECT removed."),
+                    "erase": ("Erased", "Flash/RRAM and UICR erased; APPROTECT removed."),
                     "probe": ("Target found", self._target_line() or "The target answered."),
                     "reset": ("Target reset", "The target is running."),
                     "check": ("Setup checked", "See the output for details."),
