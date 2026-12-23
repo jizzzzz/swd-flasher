@@ -120,6 +120,9 @@ python3 swd_flasher.py list
 # 3. identify the target (read-only, halts the core)
 python3 swd_flasher.py probe --gpio-swd
 
+# 3. read a non-destructive nRF54L15 RRAM backup
+python3 swd_flasher.py read backup.bin --gpio-swd
+
 # 4. optional: mass erase/unlock the target (destructive; nRF54L/52/53/91)
 python3 swd_flasher.py erase --gpio-swd --yes
 
@@ -141,8 +144,27 @@ OpenOCD exit code 0 after 1.1s (log: logs/flash_20261026_103157.log)
 flash: OK
 ```
 
-A good first test image is Zephyr's blinky built for `nrf54l15dk/nrf54l15/cpuapp`
-(`west build -b nrf54l15dk/nrf54l15/cpuapp samples/basic/blinky`); on the DK, LED1 blinks.
+### First test image (no Zephyr toolchain needed)
+
+To check the wiring before flashing your own firmware, download the prebuilt
+Zephyr blinky for the nRF54L15 DK and flash it:
+
+```bash
+curl -LO https://github.com/jizzzzz/swd-flasher/releases/download/blinky-nrf54l15dk-zephyr-4.5.0/blinky_nrf54l15dk.hex
+echo "02c9bd01154a1676ae4146dbe92789271afcb77d72fbd55ba3ffcb6ae4b9292b  blinky_nrf54l15dk.hex" | sha256sum -c
+python3 swd_flasher.py flash blinky_nrf54l15dk.hex --gpio-swd --yes
+```
+
+After the reset, LED0 (the first green LED) on the DK toggles once a second.
+The image is Zephyr's `samples/basic/blinky` (Apache-2.0), built unchanged from
+Zephyr v4.5.0 with Zephyr SDK 1.0.1. To build it yourself, run
+`tools/build-blinky.sh` (or `west build -b nrf54l15dk/nrf54l15/cpuapp
+samples/basic/blinky`); the same versions give the same SHA-256.
+
+Releases tagged `blinky-*` get this image automatically from the
+`blinky-release` workflow. Run **Publish nRF54L15 DK blinky** by hand with a
+release's tag to add it there; if that release already has the image, the run
+only checks that the new build has the same SHA-256 and changes nothing.
 
 ## Command reference
 
@@ -151,6 +173,7 @@ swd_flasher.py check
 swd_flasher.py list
 swd_flasher.py probe  [options]
 swd_flasher.py reset  [options]
+swd_flasher.py read OUT.bin|OUT.hex [options]
 swd_flasher.py erase  [options]
 swd_flasher.py flash FILE [options]
 ```
@@ -161,7 +184,9 @@ swd_flasher.py flash FILE [options]
 | `--swclk N` | SWCLK GPIO number (default 11) |
 | `--swdio N` | SWDIO GPIO number (default 10) |
 | `--srst N` | nRESET GPIO number (optional, e.g. 25) |
-| `--address ADDR` | load address, required for a raw `.bin` |
+| `--address ADDR` | load address for flashing `.bin`; start address for `read` (default `0x0`) |
+| `--size BYTES` | read length; defaults to `0x17D000` for nRF54L |
+| `--dry-run` | for `read`, print the command without accessing the target |
 | `--verify` / `--no-verify` | verify after programming (default on) |
 | `--reset` / `--no-reset` | reset and run after programming (default on) |
 | `--yes` | required to actually flash |
@@ -170,7 +195,9 @@ swd_flasher.py flash FILE [options]
 | `--log-dir DIR` | where logs and the generated GPIO config go |
 | `--interface`, `--target`, `--board`, `--serial` | J-Link/CMSIS-DAP mode |
 
-Formats: `.hex` and `.elf` carry addresses; `.bin` needs `--address`.
+`read` writes a raw `.bin` or address-preserving Intel HEX `.hex`. For nRF54L, omitted `--size` reads the 1,524 KiB RRAM range (`0x17D000` bytes). Other targets require an explicit `--size`. Reads never erase or unlock a device; APPROTECT or incomplete reads are errors and no backup is published. Existing output files are replaced only after a complete successful read.
+
+Formats: `.hex` and `.elf` carry addresses; `.bin` needs `--address` when flashing.
 `.uf2` is rejected.
 
 `erase` performs a Nordic CTRL-AP ERASEALL. It picks the sequence from the
@@ -324,8 +351,10 @@ set the observed logic level.
 | `install-desktop.sh` | adds the app to the desktop menu (`--remove` takes it out) |
 | `flash_when_awake.sh` | command line version of "keep retrying until the target wakes" |
 | `swd_setup.py` | the original read-only probe checker |
+| `tools/build-blinky.sh` | rebuilds the prebuilt nRF54L15 DK blinky test image into `dist/` |
 | `test_*.py` | tests (`QT_QPA_PLATFORM=offscreen python3 -m pytest -q`) |
 | `logs/` | generated GPIO config and OpenOCD logs (not in git) |
+| `dist/` | build output (test image, Python packages; not in git) |
 | `FLASHING.md` | short usage reference |
 | `LICENSE` | MIT licence |
 
