@@ -19,6 +19,8 @@ import sys
 import time
 from dataclasses import dataclass, field
 
+import swd_flasher
+
 try:                                    # pragma: no cover - depends on the host
     from PySide6 import QtCore, QtGui, QtWidgets
     from PySide6.QtCore import Signal
@@ -606,7 +608,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.preview_btn.clicked.connect(lambda: self.start("flash", dry_run=True))
         self.erase_btn = QtWidgets.QPushButton("Erase all…")
         self.erase_btn.setStyleSheet("QPushButton { color: #b42318; }")
-        self.erase_btn.setToolTip("Mass erase through the Nordic CTRL-AP (nRF54L, nRF52, nRF53, nRF91): "
+        self.erase_btn.setToolTip("nRF54L mass erase through the Nordic CTRL-AP: "
                                   "erases everything and removes APPROTECT.")
         self.erase_btn.clicked.connect(self.confirm_erase)
         grid.addWidget(self.flash_btn, 0, 0, 1, 2)
@@ -801,7 +803,20 @@ class MainWindow(QtWidgets.QMainWindow):
             combo.blockSignals(False)
 
     # ---- running
+    def erase_blocked(self) -> bool:
+        """Refuse families whose erase is untested on hardware; the CLI has --untested for them."""
+        s = self.current()
+        name = s.target if s.mode == "gpio" else s.board or s.target
+        label = swd_flasher.UNTESTED_ERASE.get(swd_flasher.erase_family(name))
+        if label:
+            self.banner.set("warn", f"{label} erase is not available here",
+                            "It has not been tested on a real chip yet. To try it, use the command "
+                            "line: swd_flasher.py erase --untested (see the README).")
+        return bool(label)
+
     def confirm_erase(self):
+        if self.erase_blocked():
+            return
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Warning)
         box.setWindowTitle("Erase everything?")
@@ -828,6 +843,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def start(self, action: str, dry_run: bool = False, output: str | None = None) -> bool:
         if self.proc is not None:
+            return False
+        if action == "erase" and not dry_run and self.erase_blocked():
             return False
         s = self.current()
         self.read_size = None

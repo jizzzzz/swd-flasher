@@ -368,3 +368,21 @@ def test_wake_retry_keeps_only_the_log_of_the_answered_attempt(app, window, tmp_
     assert run_until_done(app, window, "flash") == 0
     assert [p.name for p in logs.glob("*.log")] == ["flash_20261215_120003.log"]
     assert window.last_log.endswith("flash_20261215_120003.log") and window.last_log_btn.isEnabled()
+
+
+# ---- erase: families never tested on a real chip are refused in the app
+@pytest.mark.parametrize("mode, target, board, blocked", [
+    ("gpio", "nrf54l", "", False),
+    ("gpio", "nordic/nrf52", "", True),
+    ("gpio", "nrf54l", "nordic/nrf5340-dk", False),   # GPIO mode ignores the board
+    ("probe", "nrf54l", "nordic/nrf5340-dk", True),
+    ("probe", "nordic/nrf91", "", True),
+])
+def test_untested_erase_is_refused(window, tmp_path, monkeypatch, mode, target, board, blocked):
+    launched = []
+    monkeypatch.setattr(window, "current", lambda: Settings(
+        mode=mode, target=target, board=board, log_dir=str(tmp_path)))
+    monkeypatch.setattr(window, "save_settings", lambda: None)
+    monkeypatch.setattr(window, "_launch", lambda: launched.append(window.run_args))
+    assert window.start("erase") is not blocked
+    assert bool(launched) is not blocked

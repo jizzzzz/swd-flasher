@@ -462,6 +462,10 @@ CTRL_AP_ERASE = {
     "nrf91": [(4, 0x12880000, "nRF91")],
 }
 
+# Families whose erase has never run on a real chip: these need --untested as well as --yes.
+# Remove a family here (and in the README) once a hardware test has been reported.
+UNTESTED_ERASE = {"nrf52": "nRF52", "nrf53": "nRF53", "nrf91": "nRF91"}
+
 ERASE_RESULT = {
     "nrf54l": "RRAM, UICR and SICR erased",
     "nrf52": "flash, UICR and RAM erased",
@@ -521,6 +525,10 @@ def command_erase(args: argparse.Namespace) -> int:
         return 0
     if not args.yes:
         print("ERROR: refusing to erase without --yes")
+        return 2
+    if family in UNTESTED_ERASE and not args.untested:
+        print(f"ERROR: the {UNTESTED_ERASE[family]} erase has not been tested on a real chip yet; "
+              "add --untested to run it anyway")
         return 2
 
     log = pathlib.Path(args.log_dir) / f"erase_{dt.datetime.now():%Y%m%d_%H%M%S}.log"
@@ -759,6 +767,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     erase_parser.add_argument("--yes", action="store_true", help="confirm erase")
     erase_parser.add_argument("--dry-run", action="store_true", help="print command only")
+    erase_parser.add_argument("--untested", action="store_true",
+                              help="allow the nRF52, nRF53 and nRF91 erase, not yet tested on a real chip")
     add_common(erase_parser)
     erase_parser.set_defaults(func=command_erase)
 

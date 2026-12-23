@@ -12,7 +12,7 @@ python3 swd_flasher.py check          # host, tool, config, USB, permissions
 python3 swd_flasher.py list           # available Nordic targets and boards
 python3 swd_flasher.py probe          # identify the target, no writing
 python3 swd_flasher.py read backup.bin --gpio-swd  # non-destructive nRF54L RRAM backup
-python3 swd_flasher.py erase --gpio-swd --yes  # destructive mass erase (nRF54L/52/53/91)
+python3 swd_flasher.py erase --gpio-swd --yes  # destructive nRF54L mass erase
 python3 swd_flasher.py flash app.hex --yes
 python3 swd_flasher.py flash app.bin --address 0x0 --yes
 python3 swd_flasher.py reset
@@ -26,7 +26,8 @@ OpenOCD command without touching the target.
 `erase` also requires `--yes`. It uses the Nordic CTRL-AP ERASEALL sequence
 for the target family: nRF54L (RRAM, UICR, SICR and RAM), nRF52, nRF53 (both
 cores) or nRF91 (flash, UICR and RAM; nRF91 modem firmware is not touched).
-Only the nRF54L erase is tested on hardware so far; see the README. It is intended for recovery or a clean
+Only the nRF54L erase is tested on hardware so far, so the others also need
+`--untested`; see the README. It is intended for recovery or a clean
 device state, not as a normal step before every flash.
 
 ## Raspberry Pi GPIO (no J-Link)

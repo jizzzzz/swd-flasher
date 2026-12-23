@@ -73,8 +73,9 @@ class CleanupTests(unittest.TestCase):
 class EraseTests(unittest.TestCase):
     """Each Nordic family gets its own CTRL-AP sequence; other targets are refused."""
 
-    def args(self, target="nrf54l", board=None, dry_run=True, yes=False):
+    def args(self, target="nrf54l", board=None, dry_run=True, yes=False, untested=False):
         return argparse.Namespace(target=target, board=board, dry_run=dry_run, yes=yes,
+                                  untested=untested,
                                   gpio_swd=False, log_dir=tempfile.gettempdir(), timeout=60)
 
     def planned(self, **kwargs):
@@ -126,6 +127,29 @@ class EraseTests(unittest.TestCase):
         code, out = self.planned(target="nordic/nrf53", dry_run=False, yes=False)
         self.assertEqual(code, 2)
         self.assertIn("refusing to erase without --yes", out)
+
+    def test_untested_flag_does_not_replace_yes(self):
+        code, out = self.planned(target="nordic/nrf52", dry_run=False, untested=True)
+        self.assertEqual(code, 2)
+        self.assertIn("refusing to erase without --yes", out)
+
+    def test_untested_families_are_refused_without_the_flag(self):
+        for target, label in (("nordic/nrf52", "nRF52"), ("nordic/nrf5340-dk", "nRF53"),
+                              ("nordic/nrf91", "nRF91")):
+            code, out = self.planned(target=target, dry_run=False, yes=True)
+            self.assertEqual(code, 2, target)
+            self.assertIn(f"the {label} erase has not been tested on a real chip", out)
+
+    def test_erase_runs_when_allowed(self):
+        for target, untested in (("nrf54l", False), ("nordic/nrf52", True),
+                                 ("nordic/nrf53", True), ("nordic/nrf91", True)):
+            with patch.object(flasher, "base_command", return_value=["openocd"]), \
+                    patch.object(flasher, "run_openocd", return_value=0) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = flasher.command_erase(
+                    self.args(target=target, dry_run=False, yes=True, untested=untested))
+            self.assertEqual(code, 0, target)
+            run.assert_called_once()
 
 
 FAKE_CTRL_AP = """

@@ -120,13 +120,13 @@ python3 swd_flasher.py list
 # 3. identify the target (read-only, halts the core)
 python3 swd_flasher.py probe --gpio-swd
 
-# 3. read a non-destructive nRF54L15 RRAM backup
+# 4. read a non-destructive nRF54L15 RRAM backup
 python3 swd_flasher.py read backup.bin --gpio-swd
 
-# 4. optional: mass erase/unlock the target (destructive; nRF54L/52/53/91)
+# 5. optional: mass erase/unlock the nRF54L (destructive)
 python3 swd_flasher.py erase --gpio-swd --yes
 
-# 5. flash (verify + reset are on by default)
+# 6. flash (verify + reset are on by default)
 python3 swd_flasher.py flash app.hex --gpio-swd --yes
 ```
 
@@ -202,7 +202,9 @@ Formats: `.hex` and `.elf` carry addresses; `.bin` needs `--address` when flashi
 
 `erase` performs a Nordic CTRL-AP ERASEALL. It picks the sequence from the
 `--target` or `--board` name and refuses any other target. It requires
-`--yes`; use `--dry-run` to inspect the OpenOCD command first.
+`--yes`; use `--dry-run` to inspect the OpenOCD command first. nRF52, nRF53
+and nRF91 also need `--untested`, because those erases have not run on a real
+chip yet; the desktop app refuses them.
 
 | Family | `--target` / `--board` | CTRL-AP | What is erased |
 | --- | --- | --- | --- |
@@ -340,7 +342,7 @@ set the observed logic level.
   logging is needed.
 - `nrf54l.cfg` in this OpenOCD has no flash bank upstream; the tool adds it.
 - APPROTECT-protected devices need a CTRL-AP erase before SWD works.
-- `erase` for nRF52, nRF53 and nRF91 is not yet tested on hardware (only nRF54L is).
+- `erase` for nRF52, nRF53 and nRF91 is not yet tested on hardware (only nRF54L is), so it needs `--untested`.
 
 ## Files
 
