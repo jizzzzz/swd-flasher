@@ -334,6 +334,39 @@ class ReadBackupTests(unittest.TestCase):
                 self.assertEqual(flasher.command_read(args), 1)
             self.assertEqual(output.read_bytes(), b"previous")
 
+    def test_protection_words_in_the_file_name_do_not_fail_a_good_read(self):
+        # run_openocd writes the command, with the output path in it, as the log's first line
+        real = "Info : [nrf54l.cpu] Cortex-M33 r1p0 processor detected\ndumped 4 bytes in 0.01s\n"
+        for name in ("before-approtect.bin", "read protected.hex"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                output = pathlib.Path(directory) / name
+                args = self._read_args(directory, output)
+
+                def run(command, timeout, log, args):
+                    header = " ".join(command) + "\n\n"
+                    return self._mock_dump(bytes([1, 2, 3, 4]), header + real)(command, timeout, log, args)
+
+                with (
+                    patch.object(flasher, "base_command", return_value=["openocd"]),
+                    patch.object(flasher, "run_openocd", side_effect=run),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(flasher.command_read(args), 0)
+                self.assertTrue(output.is_file())
+
+    def test_protection_message_after_the_command_line_still_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "backup.bin"
+            args = self._read_args(directory, output)
+            log = "openocd -c init\n\nError: APPROTECT enabled\n"
+            with (
+                patch.object(flasher, "base_command", return_value=["openocd"]),
+                patch.object(flasher, "run_openocd", side_effect=self._mock_dump(bytes(4), log)),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(flasher.command_read(args), 1)
+            self.assertFalse(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
