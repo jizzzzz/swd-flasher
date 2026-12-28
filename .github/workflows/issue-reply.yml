@@ -1,0 +1,33 @@
+name: Issue reply
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  reply:
+    # Not for the maintainer's own issues or ones opened by bots.
+    if: github.event.issue.author_association != 'OWNER' && github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post the reply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}   # no checkout, so gh needs the repo named
+          NUMBER: ${{ github.event.issue.number }}
+          BODY: |
+            Thanks for opening this issue. This is an automatic reply; the maintainer will read it.
+
+            If you are reporting a problem, these details help (skip any you already gave):
+
+            - Raspberry Pi model and OS version, or the debug probe you use
+            - target chip or board, and how it is wired and powered
+            - the full command you ran and its output
+            - the output of `python3 swd_flasher.py check`
+
+            Please remove serial numbers and anything private from logs before posting them.
+        run: gh issue comment "$NUMBER" --body "$BODY"
