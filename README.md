@@ -158,8 +158,9 @@ python3 swd_flasher.py flash blinky_nrf54l15dk.hex --gpio-swd --yes
 After the reset, LED0 (the first green LED) on the DK toggles once a second.
 The image is Zephyr's `samples/basic/blinky` (Apache-2.0), built unchanged from
 Zephyr v4.5.0 with Zephyr SDK 1.0.1. To build it yourself, run
-`tools/build-blinky.sh` (or `west build -b nrf54l15dk/nrf54l15/cpuapp
-samples/basic/blinky`); the same versions give the same SHA-256.
+`tools/build-blinky.sh`; the same versions give the same SHA-256. A plain
+`west build` can give a different one, because the boot banner then depends on
+whether your Zephyr clone has tags.
 
 Releases tagged `blinky-*` get this image automatically from the
 `blinky-release` workflow. Run **Publish nRF54L15 DK blinky** by hand with a
