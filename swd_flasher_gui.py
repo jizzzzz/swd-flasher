@@ -97,7 +97,9 @@ def build_args(action: str, s: Settings, dry_run: bool = False) -> list[str]:
         return ["read", s.backup_path] + common
     if action == "flash":
         args = ["flash", s.firmware] + common
-        if s.address.strip():
+        # The address box is hidden but keeps its text for .hex and .elf, which carry their own
+        # addresses: OpenOCD would add it to them and program (and verify) the wrong place.
+        if s.address.strip() and s.firmware.lower().endswith(".bin"):
             args += ["--address", s.address.strip()]
         args.append("--verify" if s.verify else "--no-verify")
         args.append("--reset" if s.reset_after else "--no-reset")

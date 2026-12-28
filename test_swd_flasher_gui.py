@@ -77,6 +77,12 @@ def test_bin_address_and_no_verify_no_reset():
     assert ns.address == "0x1000" and not ns.verify and not ns.reset
 
 
+def test_leftover_bin_address_is_not_used_for_hex_or_elf():
+    for name in ("app.hex", "APP.HEX", "app.elf"):
+        assert "--address" not in build_args("flash", Settings(firmware=name, address="0x10000"))
+    assert parse(build_args("flash", Settings(firmware="APP.BIN", address="0x10000"))).address == "0x10000"
+
+
 def test_srst_left_out_unless_wired():
     assert "--srst" not in build_args("reset", Settings(use_srst=False))
 
