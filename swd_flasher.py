@@ -677,6 +677,8 @@ def command_read(args: argparse.Namespace) -> int:
             log_text = log.read_text(encoding="utf-8", errors="replace").lower()
         except OSError:
             log_text = ""
+        # The log opens with the command itself: a backup named "before-approtect.bin" is not an error.
+        log_text = log_text.replace(" ".join(command).lower(), "", 1)
         protected_markers = (
             "approtect", "access port protection", "read protected",
             "cannot read memory", "failed to read memory", "error reading memory",
