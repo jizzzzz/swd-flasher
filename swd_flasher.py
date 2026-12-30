@@ -32,7 +32,7 @@ import sys
 import tempfile
 import time
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 DEFAULT_INTERFACE = "jlink"
 DEFAULT_TARGET = "nrf54l"

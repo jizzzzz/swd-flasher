@@ -27,6 +27,9 @@ pipx install git+https://github.com/jizzzzz/swd-flasher.git
 This provides the `swd-flasher` command. Check the host setup with
 `swd-flasher check`, then use `swd-flasher --help` for the available commands.
 
+Debian's `openocd` package (0.12.0) has no nRF54 flash driver. To flash an nRF54L15,
+build OpenOCD as described in [Why a locally built OpenOCD](#why-a-locally-built-openocd).
+
 To install the desktop application and its Qt dependency:
 
 ```bash
